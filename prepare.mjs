@@ -1,6 +1,6 @@
 // Turns the recordings in bodies/ into bodies.json for the page: resampled to 48 kHz,
 // trimmed, tail faded into silence, and with a gain that matches loudness to the original body.
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 const here = new URL(".", import.meta.url);
 const BowedString = new Function(readFileSync(new URL("string.js", here), "utf8") + "\nreturn BowedString;")();
 const NAMES = { klotz: "Klotz", calcani: "Calcani", langhof: "Langhof", viola: "Viola" };
@@ -82,7 +82,9 @@ function pack(id, name, ir, strings) {
   const pcm = Buffer.alloc(ir.length * 2); ir.forEach((v, i) => pcm.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(v * 32767))), 2 * i));
   return { id, name, gain, data: pcm.toString("base64") };
 }
-const bodies = Object.entries(NAMES).map(([id, name]) => pack(id, name, trim(resample(readWav(id))), violin));
-bodies.push({ ...pack("cello", "Cello", trim(cello(readWav("langhof")), 400), play([36, 40, 43, 48, 52, 55, 60, 67])), low: 36 });
+const recorded = Object.keys(NAMES).every(id => existsSync(new URL(`bodies/${id.toUpperCase()}.WAV`, here)));
+if (!recorded) console.log("no recordings in bodies/: only the two built-in bodies");
+const bodies = !recorded ? [] : Object.entries(NAMES).map(([id, name]) => pack(id, name, trim(resample(readWav(id))), violin));
+if (recorded) bodies.push({ ...pack("cello", "Cello", trim(cello(readWav("langhof")), 400), play([36, 40, 43, 48, 52, 55, 60, 67])), low: 36 });
 console.log("none, gain", none.toFixed(3));
 writeFileSync(new URL("bodies.json", here), JSON.stringify({ none, bodies }));
