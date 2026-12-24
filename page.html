@@ -100,6 +100,8 @@ function setBody() {
 }
 function start() {
   return starting ??= (async () => {
+    // iPhone and iPad: play even when the ring/silent switch is on silent
+    try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch {}
     context = new AudioContext({ sampleRate: 48000, latencyHint: "interactive" });
     if (!context.audioWorklet) throw new Error("this browser does not allow real-time audio on this page");
     context.resume();
@@ -128,6 +130,11 @@ function start() {
     node.port.postMessage({ pitch, vibrato: +$("vibrato").value });
   })().catch(err => say("Could not start audio: " + err.message));
 }
+// A touch screen allows sound only once a finger lifts, not when it lands, and iOS can
+// also pause the sound when the page is left. So every tap makes sure it is running.
+function wake() { start(); if (context && context.state !== "running") context.resume().catch(() => {}); }
+for (const type of ["touchend", "click"]) addEventListener(type, wake, { capture: true, passive: true });
+const touchScreen = matchMedia("(pointer: coarse)").matches;
 const tell = message => node?.port.postMessage(message);
 
 // Notes. The last one chosen stays, so the bow alone decides when the string sounds.
@@ -261,7 +268,7 @@ function draw(W, H, now) {
     g.fillStyle = color("--stick"); g.fillRect(hand.x - 13, y - 12, 26, 14);
   } else {
     g.textAlign = "center"; g.font = "17px " + getComputedStyle(document.body).fontFamily; g.fillStyle = color("--ink");
-    g.fillText("Press here and drag from side to side", W / 2, H / 2 - 24);
+    g.fillText(touchScreen && context?.state !== "running" ? "Tap here to turn on the sound" : "Press here and drag from side to side", W / 2, H / 2 - 24);
   }
 }
 requestAnimationFrame(frame);
