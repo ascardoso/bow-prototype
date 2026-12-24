@@ -1,0 +1,8 @@
+# Angelo Farina's recordings, and everything built from them.
+# Keep these out of the history unless he gives permission to publish them.
+bodies/
+bodies.json
+Bow.html
+
+.DS_Store
+__pycache__/

@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mouse Bow</title>
+<style>
+:root { color-scheme: light dark;
+  --bg: #ebe7e0; --panel: #f8f6f1; --ink: #2a211a; --soft: #6d6055; --line: #d0c6b9; --accent: #8c3b1b; --on-accent: #fff;
+  --white: #fffdf9; --black: #2e2620; --stage: #e2d8c9; --string: #5d5148; --stick: #7a3d1d; --hair: #fffaf0; }
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #17130f; --panel: #221c17; --ink: #efe7dd; --soft: #b0a294; --line: #43382f; --accent: #e69461; --on-accent: #24120a;
+  --white: #ded5c9; --black: #0f0c0a; --stage: #2d251e; --string: #cbbba8; --stick: #b8693c; --hair: #efe5d6; } }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; background: var(--bg); color: var(--ink);
+  font: 16px/1.45 "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif; }
+main { width: 100%; max-width: 900px; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; }
+.top { justify-content: space-between; margin-bottom: 14px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0; }
+#stage { display: block; width: 100%; height: 300px; background: var(--stage); border-radius: 8px; touch-action: none; cursor: grab; }
+#stage.down { cursor: grabbing; }
+#keys { position: relative; height: 110px; margin: 14px 0; touch-action: none; user-select: none; -webkit-user-select: none; }
+.key { position: absolute; top: 0; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; font-size: 13px; cursor: pointer; border: 1px solid var(--soft); border-radius: 0 0 5px 5px; }
+.w { height: 100%; background: var(--white); color: #5c5047; }
+.b { height: 60%; background: var(--black); color: #d8cabb; z-index: 1; }
+.key.down { background: var(--accent); color: var(--on-accent); }
+label { display: flex; align-items: center; gap: 8px; }
+input[type=range] { accent-color: var(--accent); width: 120px; }
+fieldset { border: 0; margin: 14px 0 0; padding: 0; gap: 6px; min-width: 0; }
+legend { float: left; margin-right: 8px; padding: 0; }
+.pick { position: relative; }
+.pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
+.pick span { padding: 6px 13px; border: 1px solid var(--line); border-radius: 6px; }
+.pick small { color: var(--soft); font-size: 13px; margin-right: 5px; }
+.pick input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.pick input:checked + span small { color: inherit; }
+.pick input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
+button, select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 14px; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+#status { color: var(--soft); font-size: 14px; margin: 14px 0 0; min-height: 1.45em; }
+@media (max-width: 560px) { main { padding: 14px; } .key { font-size: 0; } #stage { height: 260px; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="row top"><h1>Mouse Bow</h1><button id="show">Show me</button></div>
+  <canvas id="stage" role="img" aria-label="The string. Press and drag from side to side to bow it."></canvas>
+  <fieldset id="bodies" class="row"><legend>Body</legend></fieldset>
+  <div id="keys" role="group" aria-label="Choose the note, or use the letter keys A to semicolon"></div>
+  <div class="row">
+    <label>Up and down is <select id="axis"><option value="pressure">Pressure</option><option value="position">Position</option></select></label>
+    <label>Pressure <input id="pressure" type="range" min="0" max="1" step="0.01" value="0.55"></label>
+    <label>Position <input id="position" type="range" min="0.05" max="0.3" step="0.005" value="0.13"></label>
+    <label>Vibrato <input id="vibrato" type="range" min="0" max="1" step="0.01" value="0.4"></label>
+    <label>Volume <input id="volume" type="range" min="0" max="1" step="0.01" value="0.6"></label>
+  </div>
+  <p id="status" role="status">Press on the string and drag from side to side. Pick notes with A to ; and bodies with 1 to 7 while you bow.</p>
+</main>
+<!-- The Klotz, Calcani, Langhof and Viola bodies, and the Cello made from Langhof, come from Angelo Farina's collection (angelofarina.it).
+     Their licence is unclear: ask him before publishing this page. -->
+<script type="application/json" id="body-data">/*BODIES*/</script>
+<script type="text/plain" id="engine">/*STRING*/</script>
+<script type="text/plain" id="processor">
+class Bow extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.string = new BowedString();
+    this.port.onmessage = ({ data }) => Object.assign(this.string, data);
+  }
+  // Two outputs: the string through its original body, and the string alone
+  process(inputs, [[body], [raw]]) {
+    for (let i = 0; i < body.length; i++) { body[i] = this.string.step(); raw[i] = this.string.raw; }
+    return true;
+  }
+}
+registerProcessor("bow", Bow);
+</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const say = message => { $("status").textContent = message; };
+let context, node, analyser, volume, starting;
+
+// Bodies. "Original" is the prototype's own five resonances; then four recordings, and a cello
+// made by scaling up the Langhof recording. low is the lowest key, if not C3.
+const recorded = JSON.parse($("body-data").textContent), faders = {};
+const BODIES = [{ id: "none", name: "None", gain: recorded.none }, { id: "original", name: "Original", gain: 1 }, ...recorded.bodies];
+BODIES.forEach((body, i) => {
+  const label = document.createElement("label"), input = document.createElement("input"), text = document.createElement("span"), key = document.createElement("small");
+  label.className = "pick"; input.type = "radio"; input.name = "body"; input.value = body.id; input.checked = body.id === "original";
+  input.onchange = setBody; key.textContent = i + 1; text.append(key, body.name); label.append(input, text); $("bodies").append(label);
+});
+function setBody() {
+  const chosen = document.querySelector("[name=body]:checked").value;
+  layKeys(BODIES.find(b => b.id === chosen).low ?? 48);
+  for (const body of BODIES) faders[body.id]?.gain.setTargetAtTime(body.id === chosen ? body.gain : 0, context.currentTime, 0.012);
+}
+function start() {
+  return starting ??= (async () => {
+    context = new AudioContext({ sampleRate: 48000, latencyHint: "interactive" });
+    if (!context.audioWorklet) throw new Error("this browser does not allow real-time audio on this page");
+    context.resume();
+    const code = $("engine").textContent + $("processor").textContent;
+    await context.audioWorklet.addModule("data:text/javascript;charset=utf-8," + encodeURIComponent(code));
+    node = new AudioWorkletNode(context, "bow", { numberOfInputs: 0, numberOfOutputs: 2, outputChannelCount: [1, 1] });
+    analyser = context.createAnalyser(); analyser.fftSize = 1024;
+    // string -> every body, each with its own fader -> volume -> rounding off of loud peaks -> speakers
+    volume = context.createGain(); volume.gain.value = 1.2 * $("volume").value;
+    for (const body of BODIES) {
+      const fader = faders[body.id] = context.createGain(); fader.gain.value = 0;
+      if (body.data) {
+        const bytes = Uint8Array.from(atob(body.data), c => c.charCodeAt(0)), pcm = new Int16Array(bytes.buffer);
+        const buffer = context.createBuffer(1, pcm.length, 48000), room = context.createConvolver();
+        buffer.copyToChannel(Float32Array.from(pcm, v => v / 32767), 0);
+        room.normalize = false; room.buffer = buffer;
+        node.connect(room, 1).connect(fader);
+      } else node.connect(fader, body.id === "none" ? 1 : 0);
+      fader.connect(volume);
+    }
+    const scale = context.createGain(), soft = context.createWaveShaper(); scale.gain.value = 1 / 4;
+    soft.curve = Float32Array.from({ length: 8193 }, (_, i) => {
+      const v = (i / 4096 - 1) * 4, a = Math.abs(v); return a <= 0.7 ? v : Math.sign(v) * (0.7 + 0.3 * Math.tanh((a - 0.7) / 0.3)); });
+    volume.connect(scale).connect(soft).connect(analyser).connect(context.destination);
+    setBody();
+    node.port.postMessage({ pitch, vibrato: +$("vibrato").value });
+  })().catch(err => say("Could not start audio: " + err.message));
+}
+const tell = message => node?.port.postMessage(message);
+
+// Notes. The last one chosen stays, so the bow alone decides when the string sounds.
+const LETTERS = { KeyA: "A", KeyW: "W", KeyS: "S", KeyE: "E", KeyD: "D", KeyF: "F", KeyT: "T", KeyG: "G", KeyY: "Y", KeyH: "H",
+  KeyU: "U", KeyJ: "J", KeyK: "K", KeyO: "O", KeyL: "L", KeyP: "P", Semicolon: ";" };
+const CODES = Object.keys(LETTERS);
+let pitch = 62, low = 0;                  // low is the lowest key; the letter A is an octave above it
+function layKeys(from) {
+  if (from === low) return;
+  low = from; $("keys").textContent = "";
+  let white = 0; const w = 100 / 22;
+  for (let i = 0; i < 37; i++) {
+    const black = [1, 3, 6, 8, 10].includes(i % 12), key = document.createElement("div");
+    key.className = "key " + (black ? "b" : "w");
+    key.style.left = (black ? white * w - w * 0.31 : white * w) + "%"; key.style.width = (black ? w * 0.62 : w) + "%";
+    key.dataset.pitch = low + i; key.textContent = LETTERS[CODES[i - 12]] ?? "";
+    if (!black) white++;
+    $("keys").append(key);
+  }
+  choose(Math.min(low + 36, Math.max(low, pitch)));
+}
+function choose(next) {
+  pitch = next; tell({ pitch });
+  for (const key of $("keys").children) key.classList.toggle("down", +key.dataset.pitch === pitch);
+}
+setBody();
+const sliding = new Set();
+const slide = e => { const key = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".key"); if (key && +key.dataset.pitch !== pitch) choose(+key.dataset.pitch); };
+$("keys").onpointerdown = e => { e.preventDefault(); sliding.add(e.pointerId); slide(e); };
+addEventListener("pointermove", e => { if (sliding.has(e.pointerId)) slide(e); });
+for (const type of ["pointerup", "pointercancel"]) addEventListener(type, e => sliding.delete(e.pointerId));
+addEventListener("keydown", e => {
+  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === "SELECT") return;
+  const body = /^Digit([1-7])$/.exec(e.code);
+  if (body) { document.querySelectorAll("[name=body]")[body[1] - 1].checked = true; return setBody(); }
+  const i = CODES.indexOf(e.code);
+  if (i < 0) return;
+  e.preventDefault(); choose(low + 12 + i);
+});
+
+// The bow hand. x and y are in stage pixels.
+const stage = $("stage"), hand = { x: 0, y: 150, down: false, id: null }, trail = [];
+let speed = 0;
+function reach(e) {
+  const box = stage.getBoundingClientRect();
+  hand.x = e.clientX - box.left; hand.y = Math.max(0, Math.min(box.height, e.clientY - box.top));
+}
+function touch(down) {
+  hand.down = down; trail.length = 0; stage.classList.toggle("down", down);
+  if (!down) { speed = 0; tell({ touching: false }); }
+}
+stage.onpointerdown = async e => {
+  if (e.button || hand.id !== null) return;
+  stopShow(); hand.id = e.pointerId; stage.setPointerCapture(e.pointerId); reach(e); touch(true);
+  await start(); if (context?.state !== "running") context?.resume();
+};
+stage.onpointermove = e => { if (e.pointerId === hand.id) reach(e); };
+stage.onpointerup = stage.onpointercancel = e => { if (e.pointerId === hand.id) { hand.id = null; touch(false); } };
+function letGo() { if (hand.id !== null) { hand.id = null; touch(false); } stopShow(); }
+addEventListener("blur", letGo);
+document.addEventListener("visibilitychange", () => { if (document.hidden) letGo(); });
+
+$("axis").onchange = () => { $("pressure").value = 0.55; $("position").value = 0.13; };
+$("vibrato").oninput = () => tell({ vibrato: +$("vibrato").value });
+$("volume").oninput = () => volume?.gain.setTargetAtTime(1.2 * $("volume").value, context.currentTime, 0.02);
+
+// Show me: a scripted hand, played through exactly the same path as the mouse.
+// Each stroke: note, seconds, distance as a share of the stage (sign = direction), pressure from and to
+const TUNE = [[62, 1.6, 0.75, 0.55, 0.55], [65, 0.8, -0.4, 0.55, 0.55], [69, 0.8, 0.42, 0.55, 0.6], [74, 2.2, -0.85, 0.5, 0.65],
+  [72, 0.45, 0.4, 0.6, 0.6], [70, 0.45, -0.4, 0.6, 0.6], [69, 1.8, 0.8, 0.6, 0.1], [67, 0.3, -0.35, 0.8, 0.9], [65, 0.3, 0.35, 0.8, 0.9],
+  [64, 0.3, -0.35, 0.8, 1], [62, 2.6, -0.6, 0.6, 0.5]];
+let show = null;
+function stopShow() { if (show) { show = null; $("show").textContent = "Show me"; touch(false); say(""); } }
+$("show").onclick = async () => {
+  if (show) return stopShow();
+  letGo(); await start(); if (!node) return; context.resume();
+  $("axis").value = "pressure"; $("position").value = 0.13;
+  show = { began: performance.now(), x: stage.clientWidth * 0.15 }; hand.x = show.x; $("show").textContent = "Stop"; touch(true);
+  say("The bow gets lighter in the long falling note, then digs in for three short ones.");
+};
+function perform(now) {
+  let t = (now - show.began) / 1000, x = show.x;
+  for (const [note, length, distance, from, to] of TUNE) {
+    const part = Math.min(1, t / length), eased = part - Math.sin(2 * Math.PI * part) / (2 * Math.PI) * 0.6;
+    x += distance * eased * stage.clientWidth;
+    if (part < 1) { if (pitch !== note + low - 48) choose(note + low - 48); hand.x = x; hand.y = (from + (to - from) * part) * stage.clientHeight; return; }
+    t -= length;
+  }
+  stopShow();
+}
+
+// Every frame: work out how fast the hand is moving, tell the string, and draw.
+function frame(now) {
+  if (show) perform(now);
+  const W = stage.clientWidth, H = stage.clientHeight;
+  if (hand.down) {
+    trail.push([now, hand.x]);
+    while (trail.length > 2 && now - trail[1][0] >= 45) trail.shift();
+    const [t0, x0] = trail[0], perSecond = now > t0 ? (hand.x - x0) / (now - t0) * 1000 : 0;
+    speed = Math.max(-0.6, Math.min(0.6, 0.2 * perSecond / (0.6 * Math.max(320, Math.min(900, W)))));
+    const down = hand.y / H;
+    if ($("axis").value === "pressure") $("pressure").value = down;
+    else $("position").value = 0.3 - 0.25 * down;
+    tell({ touching: true, speed, pressure: +$("pressure").value, position: +$("position").value });
+  }
+  draw(W, H, now);
+  requestAnimationFrame(frame);
+}
+const wave = new Float32Array(1024);
+function draw(W, H, now) {
+  const dpr = devicePixelRatio || 1, g = stage.getContext("2d"), css = getComputedStyle(document.documentElement), color = n => css.getPropertyValue(n);
+  if (stage.width !== Math.round(W * dpr) || stage.height !== Math.round(H * dpr)) { stage.width = Math.round(W * dpr); stage.height = Math.round(H * dpr); }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  let level = 0;
+  if (analyser) { analyser.getFloatTimeDomainData(wave); for (const v of wave) level += v * v; level = Math.sqrt(level / wave.length); }
+  // The string, blurred by its vibration
+  const swing = Math.min(26, level * 110);
+  g.strokeStyle = color("--string");
+  for (const [side, alpha] of swing > 0.5 ? [[-1, 0.5], [-0.5, 0.25], [0, 0.35], [0.5, 0.25], [1, 0.5]] : [[0, 1]]) {
+    g.globalAlpha = alpha; g.lineWidth = 2; g.beginPath(); g.moveTo(W / 2, 0); g.quadraticCurveTo(W / 2 + side * swing * 2, H / 2, W / 2, H); g.stroke();
+  }
+  g.globalAlpha = 1;
+  g.font = "13px " + getComputedStyle(document.body).fontFamily; g.fillStyle = color("--soft"); g.textAlign = "left";
+  const names = $("axis").value === "pressure" ? ["Lighter", "Heavier"] : ["Over the fingerboard", "Near the bridge"];
+  g.fillText(names[0], 12, 22); g.fillText(names[1], 12, H - 12);
+  if (hand.down) {
+    const reachX = W * 0.75, press = +$("pressure").value, y = hand.y, bend = 5 + 9 * (1 - press);
+    g.lineCap = "round";
+    g.strokeStyle = color("--hair"); g.lineWidth = 2 + 4 * press; g.beginPath(); g.moveTo(hand.x - reachX, y); g.lineTo(hand.x + reachX, y); g.stroke();
+    g.strokeStyle = color("--stick"); g.lineWidth = 5; g.beginPath(); g.moveTo(hand.x - reachX, y - 10); g.quadraticCurveTo(hand.x, y - bend, hand.x + reachX, y - 14); g.stroke();
+    g.fillStyle = color("--stick"); g.fillRect(hand.x - 13, y - 12, 26, 14);
+  } else {
+    g.textAlign = "center"; g.font = "17px " + getComputedStyle(document.body).fontFamily; g.fillStyle = color("--ink");
+    g.fillText("Press here and drag from side to side", W / 2, H / 2 - 24);
+  }
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
