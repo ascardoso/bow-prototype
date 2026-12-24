@@ -2,7 +2,7 @@
 
 Play a bowed string by dragging the mouse. How fast you move, how hard you press and where you touch the string shape the sound as it happens.
 
-**[Open it in your browser](https://ascardoso.github.io/Mouse-Bow/)**. There is nothing to install. To use it offline, download the folder and double-click `index.html`.
+**[Open it in your browser](https://ascardoso.github.io/bow-prototype/)**. There is nothing to install. To use it offline, download the folder and double-click `index.html`.
 
 - **Bow**: press on the string and drag from side to side. Faster is louder. Turning round is a change of bow, and letting go lets the string ring.
 - **Pressure**: up is lighter, with glassy overtones. Down is heavier and rougher.
