@@ -8,7 +8,7 @@ Play a bowed string by dragging the mouse. How fast you move, how hard you press
 - **Pressure**: up is lighter, with glassy overtones. Down is heavier and rougher.
 - **Position**: set "Up and down is" to Position to move between the bridge and the fingerboard instead.
 - **Notes**: the letter keys A to ; or the keys on the page. The last note stays chosen, so the bow alone decides when it sounds.
-- **Body**: 1 is the bare string and 2 adds the resonances of a simple body.
+- **Body**: 1 is the bare string and 2 adds the resonances of a simple body. 3 is a real violin, Langhof, from a recording. 4 is a cello made by scaling that violin up, and moves the keys down an octave.
 
 **Show me** plays a short phrase.
 
@@ -21,10 +21,14 @@ It is a physical model: two waves travel along the string, and at each moment th
 - `index.html`: the whole program in one file. It is built from the others.
 - `string.js`: the bowed string.
 - `page.html`: the page, with the bow, keys and controls.
-- `prepare.mjs` and `build.py`: match the loudness of the bodies and build the page. Run `node prepare.mjs`, then `python3 build.py`.
+- `prepare.mjs` and `build.py`: match the loudness of the bodies and build the page. Put [`LANGHOF.WAV`](https://www.angelofarina.it/Public/IMP-RESP/Violins/LANGHOF.WAV) in a folder called `bodies`, then run `node prepare.mjs` and `python3 build.py`.
 
-The scripts can also build a private `Bow.html` with recorded violin and viola bodies, and a cello made from one of them. Those recordings are not included here.
+The scripts also write `Bow.html`, a copy with every recording found in `bodies`. It is not kept here.
+
+## Credits
+
+The Langhof violin body is a recording from the [public collection](https://www.angelofarina.it/Public/) of Angelo Farina, at the University of Parma. In the page it is resampled, shortened and adjusted in level, and the cello is made from it.
 
 ## Licence
 
-[MIT licence](LICENSE).
+[MIT licence](LICENSE) for the program. It does not cover the Langhof recording or the cello made from it, inside `index.html`.

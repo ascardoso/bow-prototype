@@ -82,9 +82,9 @@ function pack(id, name, ir, strings) {
   const pcm = Buffer.alloc(ir.length * 2); ir.forEach((v, i) => pcm.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(v * 32767))), 2 * i));
   return { id, name, gain, data: pcm.toString("base64") };
 }
-const recorded = Object.keys(NAMES).every(id => existsSync(new URL(`bodies/${id.toUpperCase()}.WAV`, here)));
-if (!recorded) console.log("no recordings in bodies/: only the two built-in bodies");
-const bodies = !recorded ? [] : Object.entries(NAMES).map(([id, name]) => pack(id, name, trim(resample(readWav(id))), violin));
-if (recorded) bodies.push({ ...pack("cello", "Cello", trim(cello(readWav("langhof")), 400), play([36, 40, 43, 48, 52, 55, 60, 67])), low: 36 });
+const found = Object.entries(NAMES).filter(([id]) => existsSync(new URL(`bodies/${id.toUpperCase()}.WAV`, here)));
+if (!found.length) console.log("no recordings in bodies/: only the two built-in bodies");
+const bodies = found.map(([id, name]) => pack(id, name, trim(resample(readWav(id))), violin));
+if (found.some(([id]) => id === "langhof")) bodies.push({ ...pack("cello", "Cello", trim(cello(readWav("langhof")), 400), play([36, 40, 43, 48, 52, 55, 60, 67])), low: 36 });
 console.log("none, gain", none.toFixed(3));
 writeFileSync(new URL("bodies.json", here), JSON.stringify({ none, bodies }));

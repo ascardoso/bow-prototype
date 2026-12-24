@@ -39,6 +39,8 @@ legend { float: left; margin-right: 8px; padding: 0; }
 button, select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 14px; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+#credit { color: var(--soft); font-size: 13px; margin: 8px 0 0; }
+#credit a { color: inherit; }
 #status { color: var(--soft); font-size: 14px; margin: 14px 0 0; min-height: 1.45em; }
 @media (max-width: 560px) { main { padding: 14px; } .key { font-size: 0; } #stage { height: 260px; } }
 </style>
@@ -57,7 +59,7 @@ button { cursor: pointer; }
     <label>Volume <input id="volume" type="range" min="0" max="1" step="0.01" value="0.6"></label>
   </div>
   <p id="status" role="status">Press on the string and drag from side to side. Pick notes with A to ; and bodies with <span id="count"></span> while you bow.</p>
-</main>
+/*CREDITLINE*/</main>
 /*CREDIT*/<script type="application/json" id="body-data">/*BODIES*/</script>
 <script type="text/plain" id="engine">/*STRING*/</script>
 <script type="text/plain" id="processor">
