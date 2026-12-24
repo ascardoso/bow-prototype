@@ -24,3 +24,7 @@ It is a physical model: two waves travel along the string, and at each moment th
 - `prepare.mjs` and `build.py`: match the loudness of the bodies and build the page. Run `node prepare.mjs`, then `python3 build.py`.
 
 The scripts can also build a private `Bow.html` with recorded violin and viola bodies, and a cello made from one of them. Those recordings are not included here.
+
+## Licence
+
+[MIT licence](LICENSE).
