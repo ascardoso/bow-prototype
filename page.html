@@ -27,8 +27,10 @@ h1 { font-size: 22px; font-weight: 600; margin: 0; }
 .key.down { background: var(--accent); color: var(--on-accent); }
 label { display: flex; align-items: center; gap: 8px; }
 input[type=range] { accent-color: var(--accent); width: 120px; }
+fieldset[hidden] { display: none; }
 fieldset { border: 0; margin: 14px 0 0; padding: 0; gap: 6px; min-width: 0; }
-legend { float: left; margin-right: 8px; padding: 0; }
+#cellos { margin-top: 8px; }
+legend { float: left; margin-right: 8px; padding: 0; min-width: 3em; }
 .pick { position: relative; }
 .pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
 .pick span { padding: 6px 13px; border: 1px solid var(--line); border-radius: 6px; }
@@ -49,7 +51,8 @@ button { cursor: pointer; }
 <main>
   <div class="row top"><h1>Mouse Bow</h1><button id="show">Show me</button></div>
   <canvas id="stage" role="img" aria-label="The string. Press and drag from side to side to bow it."></canvas>
-  <fieldset id="bodies" class="row"><legend>Body</legend></fieldset>
+  <fieldset id="violins" class="row"><legend>Violin</legend></fieldset>
+  <fieldset id="cellos" class="row"><legend>Cello</legend></fieldset>
   <div id="keys" role="group" aria-label="Choose the note, or use the letter keys A to semicolon"></div>
   <div class="row">
     <label>Up and down is <select id="axis"><option value="pressure">Pressure</option><option value="position">Position</option></select></label>
@@ -86,13 +89,18 @@ let context, node, analyser, volume, starting;
 // Bodies. "Original" is five simple resonances. Recorded bodies follow, if this copy
 // was built with any. low is the lowest key, if not C3.
 const recorded = JSON.parse($("body-data").textContent), faders = {};
-const BODIES = [{ id: "none", name: "None", gain: recorded.none }, { id: "original", name: "Original", gain: 1 }, ...recorded.bodies];
+const isCello = body => (body.low ?? 48) < 48;
+const BODIES = [{ id: "none", name: "None", gain: recorded.none }, { id: "original", name: "Original", gain: 1 },
+  ...recorded.bodies.filter(b => !isCello(b)), ...recorded.bodies.filter(isCello)];
 BODIES.forEach((body, i) => {
   const label = document.createElement("label"), input = document.createElement("input"), text = document.createElement("span"), key = document.createElement("small");
   label.className = "pick"; input.type = "radio"; input.name = "body"; input.value = body.id; input.checked = body.id === "original";
-  input.onchange = setBody; key.textContent = i + 1; text.append(key, body.name); label.append(input, text); $("bodies").append(label);
+  input.onchange = setBody; input.setAttribute("aria-label", body.name + (isCello(body) ? " cello" : " violin"));
+  if (i < 10) { key.textContent = (i + 1) % 10; text.append(key); }      // the number keys, with 0 for the tenth
+  text.append(body.name); label.append(input, text); $(isCello(body) ? "cellos" : "violins").append(label);
 });
-$("count").textContent = BODIES.length > 2 ? "1 to " + BODIES.length : "1 or 2";
+$("cellos").hidden = !BODIES.some(isCello);
+$("count").textContent = BODIES.length > 9 ? "1 to 9 and 0" : BODIES.length > 2 ? "1 to " + BODIES.length : "1 or 2";
 function setBody() {
   const chosen = document.querySelector("[name=body]:checked").value;
   layKeys(BODIES.find(b => b.id === chosen).low ?? 48);
@@ -168,8 +176,8 @@ addEventListener("pointermove", e => { if (sliding.has(e.pointerId)) slide(e); }
 for (const type of ["pointerup", "pointercancel"]) addEventListener(type, e => sliding.delete(e.pointerId));
 addEventListener("keydown", e => {
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === "SELECT") return;
-  const body = /^Digit([1-7])$/.exec(e.code);
-  if (body && body[1] <= BODIES.length) { document.querySelectorAll("[name=body]")[body[1] - 1].checked = true; return setBody(); }
+  const digit = /^Digit([0-9])$/.exec(e.code), body = digit && document.querySelectorAll("[name=body]")[(+digit[1] + 9) % 10];
+  if (body) { body.checked = true; return setBody(); }
   const i = CODES.indexOf(e.code);
   if (i < 0) return;
   e.preventDefault(); choose(low + 12 + i);

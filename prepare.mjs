@@ -1,4 +1,4 @@
-// Turns the recordings in bodies/ into bodies.json for the page: resampled to 48 kHz,
+// Turns the recordings in bodies/, and the violins in study-violins.json, into bodies.json for the page: resampled to 48 kHz,
 // trimmed, tail faded into silence, and with a gain that matches loudness to the original body.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 const here = new URL(".", import.meta.url);
@@ -83,8 +83,16 @@ function pack(id, name, ir, strings) {
   return { id, name, gain, data: pcm.toString("base64") };
 }
 const found = Object.entries(NAMES).filter(([id]) => existsSync(new URL(`bodies/${id.toUpperCase()}.WAV`, here)));
-if (!found.length) console.log("no recordings in bodies/: only the two built-in bodies");
+if (!found.length) console.log("no recordings in bodies/: only the violins in study-violins.json");
+const low = play([36, 40, 43, 48, 52, 55, 60, 67]);
 const bodies = found.map(([id, name]) => pack(id, name, trim(resample(readWav(id))), violin));
-if (found.some(([id]) => id === "langhof")) bodies.push({ ...pack("cello", "Cello", trim(cello(readWav("langhof")), 400), play([36, 40, 43, 48, 52, 55, 60, 67])), low: 36 });
+if (found.some(([id]) => id === "langhof")) bodies.push({ ...pack("cello", "Langhof", trim(cello(readWav("langhof")), 400), low), low: 36 });
+// Three violins worked out from the CNSM Dataset (see README.md), and a cello from each.
+const study = JSON.parse(readFileSync(new URL("study-violins.json", here), "utf8"));
+for (const [name, text] of Object.entries(study.violins)) {
+  const bytes = Buffer.from(text, "base64"), id = name.toLowerCase();
+  const data = Float64Array.from({ length: bytes.length / 2 }, (_, i) => bytes.readInt16LE(2 * i) / 32767);
+  bodies.push(pack(id, name, trim(data), violin), { ...pack(id + "-cello", name, trim(cello({ rate: study.rate, data }), 400), low), low: 36 });
+}
 console.log("none, gain", none.toFixed(3));
 writeFileSync(new URL("bodies.json", here), JSON.stringify({ none, bodies }));
