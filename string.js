@@ -70,11 +70,12 @@ class BowedString {
     // when bowing faster; pressure then decides the character, not whether it sounds.
     this.random = (Math.imul(this.random, 1664525) + 1013904223) >>> 0;
     this.hiss += 0.5 * (this.random / 2147483648 - 1 - this.hiss);
-    const heavy = Math.max(0, this.press - 0.6);              // the last part of the range is eased, or the note chokes
-    const slope = Math.pow(8, 1 - 2 * (this.press - 0.25 * heavy)) * Math.pow(0.2 / Math.max(fast, 0.008), GRIP_FOLLOWS);
+    const weight = this.press - 0.5 * Math.max(0, this.press - 0.7);      // the last part goes half as far: rough, but still a note
+    const heavy = Math.max(0, weight - 0.6);              // the last part of the range is eased, or the note chokes
+    const slope = Math.pow(8, 1 - 2 * (weight - 0.25 * heavy)) * Math.pow(0.2 / Math.max(fast, 0.008), GRIP_FOLLOWS);
     const dv = v * e - (fromBridge + fromNut);
     const s = slope * Math.abs(dv) + 0.75, grab = s <= 1 ? 1 : 1 / (s * s * s * s);
-    const loud = fast / 0.2, dig = 1 + 4 * heavy;   // pressing hard adds scrape, never noise inside the string: that drowns the note
+    const loud = fast / 0.2, dig = 1 + 3 * heavy;   // pressing hard adds scrape, never noise inside the string: that drowns the note
     const push = e * (grab * dv * (1 + 1.2 * (1 - grab) * this.hiss) + 0.02 * loud * this.hiss);
     const i = n & MASK;
     u[i] = fromBridge + push; w[i] = fromNut + push;
