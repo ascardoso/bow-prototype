@@ -1,25 +1,72 @@
 // Turns the recordings in bodies/, and the violins in study-violins.json, into bodies.json for the page: resampled to 48 kHz,
 // trimmed, tail faded into silence, and with a gain that matches loudness to the original body.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 const here = new URL(".", import.meta.url);
 const BowedString = new Function(readFileSync(new URL("string.js", here), "utf8") + "\nreturn BowedString;")();
-const NAMES = { klotz: "Klotz", calcani: "Calcani", langhof: "Langhof", viola: "Viola" };
+const NAMES = { klotz: "Klotz", calcani: "Calcani", viola: "Viola" };
+// Recordings by pe_mace on freesound.org, and from Conner's IR Library (github.com/itsmusician/IR-Library), for the
+// private page only, apart from the Cardon, which is made from Violin Sweep.wav. Put the files in bodies/ as they are: each is found by a part of its file name. Those that are
+// bright at the top are softened above a frequency in Hz. scaled adds a cello made from the violin.
+const FREE = [
+  { id: "free-violin1", name: "Violin 1", file: /violin1ir/i, soften: 8000 },
+  { id: "free-violin3", name: "Violin 3", file: /violin3ir/i, soften: 8000 },
+  { id: "free-cello1", name: "Cello 1", file: /cello1_?ir/i, soften: 4000, cello: true },
+  { id: "free-cello2", name: "Cello 2", file: /cello2_ir/i, soften: 4000, cello: true },
+  { id: "free-cello-v3", name: "Final v3", file: /cello-final-v3/i, soften: 4000, cello: true },
+  { id: "free-reponse", name: "Réponse", file: /reponse-violoncelle/i, soften: 4000, cello: true },
+  { id: "conner-sweep", name: "Conner sweep", file: /^violin sweep/i, scaled: true },
+  { id: "conner-body", name: "Conner body", file: /^violin body resonant/i, soften: 8000 },
+  { id: "conner-erhu", name: "Toy erhu", file: /^toy erhu/i, soften: 8000 },
+  { id: "conner-rawap", name: "Rawap", file: /^rawap/i, soften: 8000 },
+  { id: "conner-dramyin", name: "Dramyin", file: /^dramyin/i, soften: 8000 },
+  { id: "conner-ukulele", name: "Ukulele", file: /^concert ukulele close mono/i, soften: 8000 },
+];
 
-function readWav(name) {
-  const b = readFileSync(new URL(`bodies/${name.toUpperCase()}.WAV`, here));
-  let rate, data;
+function readWav(name, file = name.toUpperCase() + ".WAV") {      // of a stereo file, the left side
+  const b = readFileSync(new URL("bodies/" + encodeURIComponent(file), here));
+  let rate, data, bytes, frame;
   for (let at = 12; at + 8 <= b.length;) {
     const tag = b.toString("latin1", at, at + 4), size = b.readUInt32LE(at + 4);
     if (tag === "fmt ") {
-      if (b.readUInt16LE(at + 8) !== 1 || b.readUInt16LE(at + 10) !== 1 || b.readUInt16LE(at + 22) !== 16) throw new Error(name + ": expected 16-bit mono");
+      bytes = b.readUInt16LE(at + 22) / 8; frame = bytes * b.readUInt16LE(at + 10);
+      if (b.readUInt16LE(at + 8) !== 1 || ![2, 3].includes(bytes)) throw new Error(name + ": expected 16-bit or 24-bit PCM");
       rate = b.readUInt32LE(at + 12);
     }
-    if (tag === "data") data = Float64Array.from({ length: Math.min(size, b.length - at - 8) >> 1 }, (_, i) => b.readInt16LE(at + 8 + 2 * i) / 32768);
+    if (tag === "data") data = Float64Array.from({ length: Math.floor(Math.min(size, b.length - at - 8) / frame) }, (_, i) => b.readIntLE(at + 8 + frame * i, bytes) / 2 ** (8 * bytes - 1));
     at += 8 + size + (size & 1);
   }
   return { rate, data };
 }
+// Changes the overall tone by a smooth curve, a list of [Hz, dB], and leaves the resonances themselves alone.
+// The filter is minimum phase, so nothing sounds before the start.
+function tone(x, curve) {
+  const size = 2048, taps = 1024;
+  const at = f => {
+    let i = curve.findIndex(([hz]) => hz >= f);
+    if (i === 0) return curve[0][1]; if (i < 0) return curve.at(-1)[1];
+    const [f0, d0] = curve[i - 1], [f1, d1] = curve[i]; return d0 + (d1 - d0) * Math.log(f / f0) / Math.log(f1 / f0); };
+  const logs = Float64Array.from({ length: size }, (_, k) => at(Math.max(1, Math.min(k, size - k)) * 48000 / size) * Math.LN10 / 20);
+  const cep = Float64Array.from({ length: size / 2 + 1 }, (_, n) => {
+    let s = 0; for (let k = 0; k < size; k++) s += logs[k] * Math.cos(2 * Math.PI * (k * n % size) / size); return s / size * (n && n < size / 2 ? 2 : 1); });
+  const h = new Float64Array(taps); h[0] = Math.exp(cep[0]);      // the exponential of the folded cepstrum
+  for (let n = 1; n < taps; n++) { let s = 0; for (let k = 1; k <= n; k++) s += k * cep[k] * h[n - k]; h[n] = s / n; }
+  return x.map((_, i) => { let s = 0; for (let k = 0; k < taps && k <= i; k++) s += h[k] * x[i - k]; return s; });
+}
+// Strengthens or calms single resonances, a list of [Hz, dB, narrowness]. A narrow lift also rings longer.
+function resonances(x, list) {
+  for (const [f, db, q] of list) {
+    const w = 2 * Math.PI * f / 48000, A = 10 ** (db / 40), a = Math.sin(w) / (2 * q), c = -2 * Math.cos(w), n = 1 + a / A; let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    x = x.map(v => { const y = ((1 + a * A) * v + c * x1 + (1 - a * A) * x2 - c * y1 - (1 - a / A) * y2) / n; x2 = x1; x1 = v; y2 = y1; y1 = y; return y; });
+  }
+  return x;
+}
+function halve(x) {                         // half the sample rate, without what would fold back down
+  const half = 64, tap = Float64Array.from({ length: 2 * half + 1 }, (_, i) => {
+    const t = i - half; return (t ? Math.sin(Math.PI * t * 0.44) / (Math.PI * t) : 0.44) * (0.5 + 0.5 * Math.cos(Math.PI * t / half)); });
+  return Float64Array.from({ length: x.length >> 1 }, (_, i) => { let s = 0; for (let k = 0; k <= 2 * half; k++) s += tap[k] * (x[2 * i + k - half] ?? 0); return s; });
+}
 function resample({ rate, data }) {         // windowed sinc, 32 samples either side
+  while (rate >= 96000) { data = halve(data); rate /= 2; }
   const step = rate / 48000, out = new Float64Array(Math.floor(data.length / step));
   for (let i = 0; i < out.length; i++) {
     const x = i * step, from = Math.floor(x) - 31;
@@ -31,6 +78,13 @@ function resample({ rate, data }) {         // windowed sinc, 32 samples either 
     out[i] = sum;
   }
   return out;
+}
+function soften(x, f) {                     // fourth-order low-pass at 48 kHz
+  for (const q of [0.5412, 1.3066]) {
+    const w = 2 * Math.PI * f / 48000, a = Math.sin(w) / (2 * q), c = Math.cos(w), n = 1 + a; let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    x = x.map(v => { const y = ((1 - c) / 2 * (v + 2 * x1 + x2) + 2 * c * y1 - (1 - a) * y2) / n; x2 = x1; x1 = v; y2 = y1; y1 = y; return y; });
+  }
+  return x;
 }
 // A cello made from a violin: the body stretched to 2.6 times the size, which puts the air
 // resonance near 100 Hz. Above 1 kHz it is stretched less, 1.6 times, or the top would be missing.
@@ -86,13 +140,53 @@ const found = Object.entries(NAMES).filter(([id]) => existsSync(new URL(`bodies/
 if (!found.length) console.log("no recordings in bodies/: only the violins in study-violins.json");
 const low = play([36, 40, 43, 48, 52, 55, 60, 67]);
 const bodies = found.map(([id, name]) => pack(id, name, trim(resample(readWav(id))), violin));
-if (found.some(([id]) => id === "langhof")) bodies.push({ ...pack("cello", "Langhof", trim(cello(readWav("langhof")), 400), low), low: 36 });
-// Three violins worked out from the CNSM Dataset (see README.md), and a cello from each.
+// Violins worked out from the CNSM Dataset (see README.md), and a cello from each. The file also has Klimke and
+// Stoppani: add a name here, and its ids to STUDY in build.py, to bring one back.
+const KEEP = ["Levaggi"];
 const study = JSON.parse(readFileSync(new URL("study-violins.json", here), "utf8"));
 for (const [name, text] of Object.entries(study.violins)) {
+  if (!KEEP.includes(name)) continue;
   const bytes = Buffer.from(text, "base64"), id = name.toLowerCase();
   const data = Float64Array.from({ length: bytes.length / 2 }, (_, i) => bytes.readInt16LE(2 * i) / 32767);
   bodies.push(pack(id, name, trim(data), violin), { ...pack(id + "-cello", name, trim(cello({ rate: study.rate, data }), 400), low), low: 36 });
 }
+const files = existsSync(new URL("bodies/", here)) ? readdirSync(new URL("bodies/", here)) : [];
+for (const free of FREE) {
+  const file = files.find(f => free.file.test(f) && /\.wav$/i.test(f));
+  if (!file) continue;
+  const wav = readWav(free.name, file); let x = resample(wav);
+  if (free.soften) x = soften(x, free.soften);
+  bodies.push(free.cello ? { ...pack(free.id, free.name, trim(x, 400), low), low: 36 } : pack(free.id, free.name, trim(x), violin));
+  if (free.scaled) bodies.push({ ...pack(free.id + "-cello", free.name, trim(cello(wav), 400), low), low: 36 });
+}
+const TUNED = [[452, -9, 18], [860, -6, 30], [897, -5, 50], [470, -3, 40],
+  [196, 3, 25], [293.7, 3, 30], [440, 4, 45], [587.3, 5, 45], [659.3, 9, 45], [784, 8, 50], [880, 11, 55], [1174.7, 5, 70], [1318.5, 5, 75]];
+// More bite from the bow: a broad lift from 2 to 5 kHz, with narrow ones on high A, D, E and G to roughen it.
+const GRIT = [[2700, 1.5, 1.2], [4200, 4, 1.4], [1760, 2, 50], [2349.3, 2, 50], [2637, 3, 50], [3136, 4, 50], [3520, 4, 50], [4698.6, 4, 50]];
+// The Cardone, a cello: the Cardon scaled up, made warmer, and tuned again, since scaling moves its resonances between notes.
+const CELLO_TONE = [[80, 7], [250, 4], [500, 1], [1500, 2], [2500, 9], [5000, 10]];
+const CELLO_TUNED = [[169, -4, 18], [230, -5, 16], [301, -9, 20], [339, -8, 18], [750, -5, 14], [825, -5, 22], [897, -7, 30],
+  [65.4, 5, 8], [98, 7, 10], [146.8, 6, 18], [196, 6, 28], [220, 8, 30], [293.7, 9, 42], [440, 8, 40], [587.3, 5, 45], [880, 6, 55]];
+// Two violins given about the overall tone of the Langhof, a violin in Angelo Farina's collection. The first is the start of the Cardon, which is on the public
+// page. Those whose id starts with bright- are only on the private one.
+const BRIGHT = [
+  ["conner-sweep", "Sweep bright", [[177, 0], [250, 8], [500, 5], [707, 1], [1000, -3], [1414, 4], [2000, 11], [2828, 15], [4000, 22], [5657, 24], [8000, 14], [11314, 8]]],
+  ["levaggi", "Levaggi bright", [[177, -8], [250, -6], [354, -3], [500, -3], [707, 3], [1000, 0], [1414, 1], [2000, 9], [2828, 8], [4000, 6], [5657, 6], [8000, -2]]],
+];
+for (const [id, name, curve] of BRIGHT) {
+  const from = bodies.find(b => b.id === id); if (!from) continue;
+  const b = Buffer.from(from.data, "base64"), x = Float64Array.from({ length: b.length / 2 }, (_, i) => b.readInt16LE(2 * i) / 32767);
+  const bright = tone(x, curve);
+  bodies.push(pack("bright-" + id, name, trim(bright), violin));
+  // The same violin, tuned: its resonances between notes calmed, and those on the open strings and their overtones raised.
+  if (id === "conner-sweep") {
+    const tuned = resonances(bright, TUNED);
+    const cardon = pack("cardon", "Cardon", trim(resonances(tuned, GRIT)), violin), pcm = Buffer.from(cardon.data, "base64");
+    const data = Float64Array.from({ length: pcm.length / 2 }, (_, i) => pcm.readInt16LE(2 * i) / 32767);
+    const big = resonances(tone(cello({ rate: 48000, data }), CELLO_TONE), CELLO_TUNED);
+    bodies.push(pack("bright-tuned", "Sweep tuned", trim(tuned), violin), cardon, { ...pack("cardone", "Cardone", trim(big, 400), low), low: 36 });
+  }
+}
 console.log("none, gain", none.toFixed(3));
-writeFileSync(new URL("bodies.json", here), JSON.stringify({ none, bodies }));
+const own = b => b.id.startsWith("cardon");                      // these two come first
+writeFileSync(new URL("bodies.json", here), JSON.stringify({ none, bodies: [...bodies.filter(own), ...bodies.filter(b => !own(b))] }));
