@@ -52,7 +52,7 @@ def write(name, bodies, note, recordings):
     if any(i.startswith(CONNER) for i in ids):
         credit += CONNER_CREDIT
     page = read("page.html").replace("/*CREDIT*/", note)
-    page = page.replace("/*CREDITLINE*/", '  <p id="credit">' + credit + "The Levaggi cello is that violin, scaled up.</p>\n" if credit else "")
+    page = page.replace("/*CREDITLINE*/", '  <p id="credit">' + credit + "The cellos are violins scaled up: Cardone from Cardon, and the Levaggi cello from the Levaggi violin.</p>\n" if credit else "")
     page = page.replace("/*BODIES*/", json.dumps(bodies))
     with open(os.path.join(here, name), "w", encoding="utf-8") as f:
         f.write(page.replace("/*STRING*/", read("string.js")))
