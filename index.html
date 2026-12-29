@@ -221,9 +221,10 @@ const recorded = JSON.parse($("body-data").textContent), faders = {};
 const isCello = body => (body.low ?? 48) < 48;
 const BODIES = [{ id: "none", name: "None", gain: recorded.none }, { id: "original", name: "Original", gain: 1 },
   ...recorded.bodies.filter(b => !isCello(b)), ...recorded.bodies.filter(isCello)];
+const FIRST = BODIES.some(b => b.id === "cardon") ? "cardon" : "original";     // the one chosen at the start
 BODIES.forEach((body, i) => {
   const label = document.createElement("label"), input = document.createElement("input"), text = document.createElement("span"), key = document.createElement("small");
-  label.className = "pick"; input.type = "radio"; input.name = "body"; input.value = body.id; input.checked = body.id === "original";
+  label.className = "pick"; input.type = "radio"; input.name = "body"; input.value = body.id; input.checked = body.id === FIRST;
   input.onchange = setBody; input.setAttribute("aria-label", body.name + (isCello(body) ? " cello" : " violin"));
   if (i < 10) { key.textContent = (i + 1) % 10; text.append(key); }      // the number keys, with 0 for the tenth
   text.append(body.name); label.append(input, text); $(isCello(body) ? "cellos" : "violins").append(label);
