@@ -10,6 +10,7 @@ There is also an iPhone app, **[Touch Violin](https://apps.apple.com/app/id68525
 - **Pressure**: up is lighter, with glassy overtones. Down is heavier and rougher.
 - **Position**: set "Up and down is" to Position to move between the bridge and the fingerboard instead.
 - **Notes**: the letter keys A to ; or the keys on the page. The last note stays chosen, so the bow alone decides when it sounds.
+- **Ribbon**: swaps the keys for a smooth strip where you can play any pitch, not only the notes. Slide along it, or rock your finger for vibrato. The highest finger down is the one that sounds. With a mouse, hold ← or → to slide while you bow.
 - **Violin**: 1 is the bare string and 2 adds the resonances of a simple body. 3 is Cardon, a real violin retuned for this page. 4 is Levaggi, a real violin.
 - **Cello**: 5 is Cardone, made from the Cardon. 6 is the Levaggi scaled up. They move the keys down an octave.
 

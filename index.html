@@ -26,6 +26,14 @@ h1 { font-size: 22px; font-weight: 600; margin: 0; }
 .w { height: 100%; background: var(--white); color: #5c5047; }
 .b { height: 60%; background: var(--black); color: #d8cabb; z-index: 1; }
 .key.down { background: var(--accent); color: var(--on-accent); }
+#keys[hidden], #ribbon[hidden] { display: none; }
+#hands { margin-top: 14px; justify-content: space-between; }
+#hands .picks { display: flex; gap: 6px; }
+#hands output { font-size: 20px; font-variant-numeric: tabular-nums; }
+#ribbon { margin: 14px 0; }
+#ribbon canvas { display: block; width: 100%; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#strip { height: 130px; border-radius: 6px; cursor: ew-resize; }
+#map { height: 40px; margin-bottom: 8px; border-radius: 6px; cursor: grab; }
 label { display: flex; align-items: center; gap: 8px; }
 input[type=range] { accent-color: var(--accent); width: 120px; }
 fieldset[hidden] { display: none; }
@@ -56,6 +64,17 @@ button { cursor: pointer; }
   <canvas id="stage" role="img" aria-label="The string. Press and drag from side to side to bow it."></canvas>
   <fieldset id="violins" class="row"><legend>Violin</legend></fieldset>
   <fieldset id="cellos" class="row"><legend>Cello</legend></fieldset>
+  <div id="hands" class="row">
+    <div class="picks" role="radiogroup" aria-label="How to choose the note">
+      <label class="pick"><input type="radio" name="hand" value="keys" checked><span>Keys</span></label>
+      <label class="pick"><input type="radio" name="hand" value="ribbon"><span>Ribbon</span></label>
+    </div>
+    <output id="note"></output>
+  </div>
+  <div id="ribbon" hidden>
+    <canvas id="map" aria-hidden="true"></canvas>
+    <canvas id="strip" role="img" aria-label="The ribbon. Slide along it for any pitch, or hold the left and right arrow keys."></canvas>
+  </div>
   <div id="keys" role="group" aria-label="Choose the note, or use the letter keys A to semicolon"></div>
   <div class="row">
     <label>Up and down is <select id="axis"><option value="pressure">Pressure</option><option value="position">Position</option></select></label>
@@ -118,6 +137,7 @@ class BowedString {
   constructor() {
     // What the player controls. Set these at any time; they are smoothed below.
     this.pitch = 62;          // MIDI note number, fractions allowed
+    this.follow = 0.008;      // seconds to reach a new pitch; a little longer smooths out a sliding finger
     this.speed = 0;           // bow speed; 0.2 is an ordinary stroke, and the sign is its direction
     this.pressure = 0.5;      // 0 barely touching, 1 pressing hard
     this.position = 0.13;     // distance from the bridge, as a share of the string
@@ -136,7 +156,7 @@ class BowedString {
     // 1. Follow the player's hand
     const target = FS / (440 * Math.pow(2, (this.pitch - 69) / 12)) * 1.0014;
     if (Math.abs(target / (this.period || target) - 1) > 0.01) { this.held = 0; }
-    this.period = this.period ? this.period + (target - this.period) * SLIDE : target;
+    this.period = this.period ? this.period + (target - this.period) * near(this.follow) : target;
     this.v1 += (this.speed - this.v1) * HAND; this.v += (this.v1 - this.v) * HAND;
     this.press += (this.pressure - this.press) * HAND;
     this.place += (this.position - this.place) * HAND;
@@ -192,7 +212,7 @@ class BowedString {
     return 0.55 * mix;
   }
 }
-const HAND = near(0.010), LAND = near(0.005), SLIDE = near(0.008), WOBBLE = near(0.08), GRIP_FOLLOWS = 0.85;
+const HAND = near(0.010), LAND = near(0.005), WOBBLE = near(0.08), GRIP_FOLLOWS = 0.85;
 </script>
 <script type="text/plain" id="processor">
 class Bow extends AudioWorkletProcessor {
@@ -265,7 +285,7 @@ function start() {
       const v = (i / 4096 - 1) * 4, a = Math.abs(v); return a <= 0.7 ? v : Math.sign(v) * (0.7 + 0.3 * Math.tanh((a - 0.7) / 0.3)); });
     volume.connect(scale).connect(soft).connect(analyser).connect(context.destination);
     setBody();
-    node.port.postMessage({ pitch, vibrato: +$("vibrato").value });
+    node.port.postMessage({ pitch, vibrato: +$("vibrato").value, follow: ribbon ? 0.018 : 0.008 });
   })().catch(err => say("Could not start audio: " + err.message));
 }
 // A touch screen allows sound only once a finger lifts, not when it lands, and iOS can
@@ -295,9 +315,90 @@ function layKeys(from) {
   choose(Math.min(low + 36, Math.max(low, pitch)));
 }
 function choose(next) {
-  pitch = next; tell({ pitch });
+  pitch = next; tell({ pitch }); name();
   for (const key of $("keys").children) key.classList.toggle("down", +key.dataset.pitch === pitch);
 }
+
+// The ribbon: a fingerboard without frets. Any pitch, exactly where the finger is.
+// view is the pitch at its left edge. A narrow screen shows part of it, and the map above moves it.
+const NOTES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+const strip = $("strip"), map = $("map"), fingers = new Map(), arrows = new Set(), EDGE = 0.6;
+let ribbon = false, view = 50, ownVibrato = 0.4, moved = 0;
+const span = () => Math.min(36 + 2 * EDGE, Math.max(12, strip.clientWidth / (strip.clientWidth > 700 ? 20 : 27)));     // semitones in view
+const look = from => { view = Math.max(low - EDGE, Math.min(low + 36 + EDGE - span(), from)); };
+const inRange = p => Math.max(low, Math.min(low + 36, p));
+function name() {
+  const nearest = Math.round(pitch), cents = Math.round((pitch - nearest) * 100);
+  $("note").textContent = ribbon ? NOTES[nearest % 12] + (Math.floor(nearest / 12) - 1) + (cents ? (cents > 0 ? " +" : " −") + Math.abs(cents) + " cents" : "") : "";
+}
+for (const input of document.querySelectorAll("[name=hand]")) input.onchange = () => {
+  stopShow(); ribbon = input.value === "ribbon";
+  $("keys").hidden = ribbon; $("ribbon").hidden = !ribbon; fingers.clear(); arrows.clear();
+  // The finger makes its own vibrato on the ribbon, so the automatic one starts at zero there
+  if (ribbon) { ownVibrato = +$("vibrato").value; $("vibrato").value = 0; } else $("vibrato").value = ownVibrato;
+  tell({ vibrato: +$("vibrato").value, follow: ribbon ? 0.018 : 0.008 });
+  look(pitch - span() / 2); choose(ribbon ? pitch : Math.round(pitch));
+  say(ribbon ? "Slide for any pitch, and rock your finger for vibrato. " + (touchScreen ? "Bow with your other hand." : "With a mouse, hold ← or → to slide while you bow.") : "");
+};
+// As on a real string, the highest finger down is the one that sounds
+function stop() { if (fingers.size) choose(inRange(Math.max(...fingers.values()))); }
+const at = e => { const box = strip.getBoundingClientRect(); return view + (e.clientX - box.left) / box.width * span(); };
+strip.onpointerdown = e => { if (e.button) return; e.preventDefault(); stopShow(); strip.setPointerCapture(e.pointerId); fingers.set(e.pointerId, at(e)); stop(); };
+strip.onpointermove = e => { if (fingers.has(e.pointerId)) { fingers.set(e.pointerId, at(e)); stop(); } };
+strip.onpointerup = strip.onpointercancel = e => { if (fingers.delete(e.pointerId)) stop(); };
+let holding = null;                       // the finger on the map, and where in the window it took hold
+const mapAt = e => { const box = map.getBoundingClientRect(); return low - EDGE + (e.clientX - box.left) / box.width * (36 + 2 * EDGE); };
+map.onpointerdown = e => {
+  if (e.button || holding) return;
+  e.preventDefault(); map.setPointerCapture(e.pointerId);
+  const p = mapAt(e), inside = p >= view && p <= view + span();
+  holding = { id: e.pointerId, grip: inside ? p - view : span() / 2 }; look(p - holding.grip);
+};
+map.onpointermove = e => { if (holding?.id === e.pointerId) look(mapAt(e) - holding.grip); };
+map.onpointerup = map.onpointercancel = e => { if (holding?.id === e.pointerId) holding = null; };
+function slideByArrows(now) {
+  const way = (arrows.has("ArrowRight") ? 1 : 0) - (arrows.has("ArrowLeft") ? 1 : 0);
+  if (way) choose(inRange(pitch + way * 5 * Math.min(0.05, (now - moved) / 1000)));      // five semitones a second
+  moved = now;
+}
+function fresh(canvas) {
+  const dpr = devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight, g = canvas.getContext("2d");
+  if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  return [g, W, H];
+}
+function drawRibbon() {
+  const css = getComputedStyle(document.documentElement), color = n => css.getPropertyValue(n), font = getComputedStyle(document.body).fontFamily;
+  look(view);
+  // Follow a note chosen some other way, such as Show me or the letter keys
+  if (!fingers.size && !holding && pitch !== drawRibbon.last && (pitch < view + 0.5 || pitch > view + span() - 0.5)) look(pitch - span() / 2);
+  if (!holding) drawRibbon.last = pitch;
+  const [g, W, H] = fresh(strip), step = W / span();
+  g.fillStyle = color("--black"); g.fillRect(0, 0, W, H);
+  g.fillStyle = g.strokeStyle = "#e9dfd0"; g.textAlign = "center"; g.font = "13px " + font;
+  for (let p = low; p <= low + 36; p++) {
+    const x = (p - view) * step, n = p % 12, sharp = NOTES[n].length > 1;
+    if (x < -20 || x > W + 20) continue;
+    g.globalAlpha = n === 0 ? 0.95 : sharp ? 0.28 : 0.55; g.lineWidth = n === 0 ? 2.5 : 1;
+    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, sharp ? H * 0.55 : H - 26); g.stroke();
+    if (!sharp) { g.globalAlpha = n === 0 ? 1 : 0.8; g.fillText(n === 0 ? "C" + (p / 12 - 1) : NOTES[n], x, H - 9); }
+  }
+  g.globalAlpha = 1;
+  const x = (pitch - view) * step;
+  g.strokeStyle = g.fillStyle = "#e69461"; g.lineWidth = 3; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H - 26); g.stroke();
+  g.beginPath(); g.arc(x, H * 0.4, 8, 0, 7); g.fill();
+  // The map: the whole range, with the part in view marked. Not needed when everything shows.
+  map.hidden = span() >= 37; map.style.display = map.hidden ? "none" : "";
+  if (map.hidden) return;
+  const [m, w, h] = fresh(map), scale = w / (36 + 2 * EDGE), to = p => (p - low + EDGE) * scale;
+  m.fillStyle = color("--stage"); m.fillRect(0, 0, w, h);
+  m.fillStyle = color("--panel"); m.strokeStyle = color("--accent"); m.lineWidth = 2;
+  m.fillRect(to(view), 1, span() * scale, h - 2); m.strokeRect(Math.max(1, to(view)), 1, Math.min(w - 1, to(view + span())) - Math.max(1, to(view)), h - 2);
+  m.font = "13px " + font; m.textBaseline = "middle"; m.fillStyle = color("--ink");
+  for (let p = low; p <= low + 36; p += 12) { m.textAlign = p === low ? "left" : p === low + 36 ? "right" : "center"; m.fillText("C" + (p / 12 - 1), p === low ? 8 : p === low + 36 ? w - 8 : to(p), h / 2); }
+  m.fillStyle = color("--accent"); m.fillRect(to(pitch) - 1.5, h - 9, 3, 8);
+}
+
 setBody();
 const sliding = new Set();
 const slide = e => { const key = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".key"); if (key && +key.dataset.pitch !== pitch) choose(+key.dataset.pitch); };
@@ -306,12 +407,14 @@ addEventListener("pointermove", e => { if (sliding.has(e.pointerId)) slide(e); }
 for (const type of ["pointerup", "pointercancel"]) addEventListener(type, e => sliding.delete(e.pointerId));
 addEventListener("keydown", e => {
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === "SELECT") return;
+  if (ribbon && /^Arrow(Left|Right)$/.test(e.code) && e.target.tagName !== "INPUT") { e.preventDefault(); stopShow(); moved = performance.now(); return arrows.add(e.code); }
   const digit = /^Digit([0-9])$/.exec(e.code), body = digit && document.querySelectorAll("[name=body]")[(+digit[1] + 9) % 10];
   if (body) { body.checked = true; return setBody(); }
   const i = CODES.indexOf(e.code);
   if (i < 0) return;
   e.preventDefault(); choose(low + 12 + i);
 });
+addEventListener("keyup", e => arrows.delete(e.code));
 
 // The bow hand. x and y are in stage pixels.
 const stage = $("stage"), hand = { x: 0, y: 150, down: false, id: null }, trail = [];
@@ -331,7 +434,7 @@ stage.onpointerdown = async e => {
 };
 stage.onpointermove = e => { if (e.pointerId === hand.id) reach(e); };
 stage.onpointerup = stage.onpointercancel = e => { if (e.pointerId === hand.id) { hand.id = null; touch(false); } };
-function letGo() { if (hand.id !== null) { hand.id = null; touch(false); } stopShow(); }
+function letGo() { arrows.clear(); if (hand.id !== null) { hand.id = null; touch(false); } stopShow(); }
 addEventListener("blur", letGo);
 document.addEventListener("visibilitychange", () => { if (document.hidden) letGo(); });
 
@@ -345,12 +448,12 @@ const TUNE = [[62, 1.6, 0.75, 0.55, 0.55], [65, 0.8, -0.4, 0.55, 0.55], [69, 0.8
   [72, 0.45, 0.4, 0.6, 0.6], [70, 0.45, -0.4, 0.6, 0.6], [69, 1.8, 0.8, 0.6, 0.1], [67, 0.3, -0.35, 0.7, 0.76], [65, 0.3, 0.35, 0.7, 0.78],
   [64, 0.3, -0.35, 0.7, 0.8], [62, 2.6, -0.6, 0.6, 0.5]];
 let show = null;
-function stopShow() { if (show) { show = null; $("show").textContent = "Show me"; touch(false); say(""); } }
+function stopShow() { if (show) { show = null; tell({ vibrato: +$("vibrato").value }); $("show").textContent = "Show me"; touch(false); say(""); } }
 $("show").onclick = async () => {
   if (show) return stopShow();
   letGo(); await start(); if (!node) return; context.resume();
   $("axis").value = "pressure"; $("position").value = 0.13;
-  show = { began: performance.now(), x: stage.clientWidth * 0.15 }; hand.x = show.x; $("show").textContent = "Stop"; touch(true);
+  show = { began: performance.now(), x: stage.clientWidth * 0.15 }; hand.x = show.x; if (ribbon) tell({ vibrato: ownVibrato }); $("show").textContent = "Stop"; touch(true);
   say("The bow gets lighter in the long falling note, then digs in for three short ones.");
 };
 function perform(now) {
@@ -367,6 +470,7 @@ function perform(now) {
 // Every frame: work out how fast the hand is moving, tell the string, and draw.
 function frame(now) {
   if (show) perform(now);
+  if (ribbon) { slideByArrows(now); drawRibbon(); }
   const W = stage.clientWidth, H = stage.clientHeight;
   if (hand.down) {
     trail.push([now, hand.x]);

@@ -22,6 +22,7 @@ class BowedString {
   constructor() {
     // What the player controls. Set these at any time; they are smoothed below.
     this.pitch = 62;          // MIDI note number, fractions allowed
+    this.follow = 0.008;      // seconds to reach a new pitch; a little longer smooths out a sliding finger
     this.speed = 0;           // bow speed; 0.2 is an ordinary stroke, and the sign is its direction
     this.pressure = 0.5;      // 0 barely touching, 1 pressing hard
     this.position = 0.13;     // distance from the bridge, as a share of the string
@@ -40,7 +41,7 @@ class BowedString {
     // 1. Follow the player's hand
     const target = FS / (440 * Math.pow(2, (this.pitch - 69) / 12)) * 1.0014;
     if (Math.abs(target / (this.period || target) - 1) > 0.01) { this.held = 0; }
-    this.period = this.period ? this.period + (target - this.period) * SLIDE : target;
+    this.period = this.period ? this.period + (target - this.period) * near(this.follow) : target;
     this.v1 += (this.speed - this.v1) * HAND; this.v += (this.v1 - this.v) * HAND;
     this.press += (this.pressure - this.press) * HAND;
     this.place += (this.position - this.place) * HAND;
@@ -96,4 +97,4 @@ class BowedString {
     return 0.55 * mix;
   }
 }
-const HAND = near(0.010), LAND = near(0.005), SLIDE = near(0.008), WOBBLE = near(0.08), GRIP_FOLLOWS = 0.85;
+const HAND = near(0.010), LAND = near(0.005), WOBBLE = near(0.08), GRIP_FOLLOWS = 0.85;
