@@ -4,6 +4,8 @@ Play a bowed string by dragging the mouse. How fast you move, how hard you press
 
 **[Open it in your browser](https://ascardoso.github.io/bow-prototype/)**. There is nothing to install. To use it offline, download the folder and double-click `index.html`.
 
+There is also an iPhone app, **[Touch Violin](https://apps.apple.com/app/id6852518909)**, with the same violins and cellos.
+
 - **Bow**: press on the string and drag from side to side. Faster is louder. Turning round is a change of bow, and letting go lets the string ring.
 - **Pressure**: up is lighter, with glassy overtones. Down is heavier and rougher.
 - **Position**: set "Up and down is" to Position to move between the bridge and the fingerboard instead.

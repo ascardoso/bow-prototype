@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-itunes-app" content="app-id=6852518909">
 <title>Mouse Bow</title>
 <style>
 :root { color-scheme: light dark;
@@ -41,6 +42,8 @@ legend { float: left; margin-right: 8px; padding: 0; min-width: 3em; }
 button, select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 7px 14px; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+#app { font-size: 15px; margin: 8px 0 0; }
+#app a { color: var(--accent); }
 #credit { color: var(--soft); font-size: 13px; margin: 8px 0 0; }
 #credit a { color: inherit; }
 #status { color: var(--soft); font-size: 14px; margin: 14px 0 0; min-height: 1.45em; }
@@ -62,6 +65,7 @@ button { cursor: pointer; }
     <label>Volume <input id="volume" type="range" min="0" max="1" step="0.01" value="0.6"></label>
   </div>
   <p id="status" role="status">Press on the string and drag from side to side. Pick notes with A to ; and bodies with <span id="count"></span> while you bow.</p>
+  <p id="app">On an iPhone? <a href="https://apps.apple.com/app/id6852518909">Get Touch Violin</a>, the app with the same violins and cellos.</p>
   <p id="credit">Levaggi is adapted from the <a href="https://doi.org/10.5281/zenodo.18696786">CNSM Dataset</a> by Hugo Pauget Ballesteros, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Cardon and Cardone were tuned for this page, from a violin recording in <a href="https://github.com/itsmusician/IR-Library">Conner's IR Library</a> (MIT licence). The cellos are violins scaled up: Cardone from Cardon, and the Levaggi cello from the Levaggi violin.</p>
 </main>
 <!-- The Levaggi violin, and the cello made from it, are adapted from the CNSM Dataset
