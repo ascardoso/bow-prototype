@@ -27,9 +27,8 @@ h1 { font-size: 22px; font-weight: 600; margin: 0; }
 .b { height: 60%; background: var(--black); color: #d8cabb; z-index: 1; }
 .key.down { background: var(--accent); color: var(--on-accent); }
 #keys[hidden], #ribbon[hidden] { display: none; }
-#hands { margin-top: 14px; justify-content: space-between; }
+#settings { margin-top: 14px; }
 #hands .picks { display: flex; gap: 6px; }
-#hands output { font-size: 20px; font-variant-numeric: tabular-nums; }
 #ribbon { margin: 14px 0; }
 #ribbon canvas { display: block; width: 100%; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #strip { height: 130px; border-radius: 6px; cursor: ew-resize; }
@@ -62,21 +61,20 @@ button { cursor: pointer; }
 <main>
   <div class="row top"><h1>Mouse Bow</h1><button id="show">Show me</button></div>
   <canvas id="stage" role="img" aria-label="The string. Press and drag from side to side to bow it."></canvas>
-  <fieldset id="violins" class="row"><legend>Violin</legend></fieldset>
-  <fieldset id="cellos" class="row"><legend>Cello</legend></fieldset>
-  <div id="hands" class="row">
-    <div class="picks" role="radiogroup" aria-label="How to choose the note">
-      <label class="pick"><input type="radio" name="hand" value="keys" checked><span>Keys</span></label>
-      <label class="pick"><input type="radio" name="hand" value="ribbon"><span>Ribbon</span></label>
-    </div>
-    <output id="note"></output>
-  </div>
   <div id="ribbon" hidden>
     <canvas id="map" aria-hidden="true"></canvas>
     <canvas id="strip" role="img" aria-label="The ribbon. Slide along it for any pitch, or hold the left and right arrow keys."></canvas>
   </div>
   <div id="keys" role="group" aria-label="Choose the note, or use the letter keys A to semicolon"></div>
-  <div class="row">
+  <div id="hands" class="row">
+    <div class="picks" role="radiogroup" aria-label="How to choose the note">
+      <label class="pick"><input type="radio" name="hand" value="keys" checked><span>Keys</span></label>
+      <label class="pick"><input type="radio" name="hand" value="ribbon"><span>Ribbon</span></label>
+    </div>
+  </div>
+  <fieldset id="violins" class="row"><legend>Violin</legend></fieldset>
+  <fieldset id="cellos" class="row"><legend>Cello</legend></fieldset>
+  <div class="row" id="settings">
     <label>Up and down is <select id="axis"><option value="pressure">Pressure</option><option value="position">Position</option></select></label>
     <label>Pressure <input id="pressure" type="range" min="0" max="1" step="0.01" value="0.55"></label>
     <label>Position <input id="position" type="range" min="0.05" max="0.3" step="0.005" value="0.13"></label>
@@ -323,13 +321,13 @@ function choose(next) {
 // view is the pitch at its left edge. A narrow screen shows part of it, and the map above moves it.
 const NOTES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 const strip = $("strip"), map = $("map"), fingers = new Map(), arrows = new Set(), EDGE = 0.6;
-let ribbon = false, view = 50, ownVibrato = 0.4, moved = 0;
+let ribbon = false, view = 50, ownVibrato = 0.4, moved = 0, reading = "";
 const span = () => Math.min(36 + 2 * EDGE, Math.max(12, strip.clientWidth / (strip.clientWidth > 700 ? 20 : 27)));     // semitones in view
 const look = from => { view = Math.max(low - EDGE, Math.min(low + 36 + EDGE - span(), from)); };
 const inRange = p => Math.max(low, Math.min(low + 36, p));
 function name() {
   const nearest = Math.round(pitch), cents = Math.round((pitch - nearest) * 100);
-  $("note").textContent = ribbon ? NOTES[nearest % 12] + (Math.floor(nearest / 12) - 1) + (cents ? (cents > 0 ? " +" : " −") + Math.abs(cents) + " cents" : "") : "";
+  reading = ribbon ? NOTES[nearest % 12] + (Math.floor(nearest / 12) - 1) + (cents ? (cents > 0 ? " +" : " −") + Math.abs(cents) + " cents" : "") : "";
 }
 for (const input of document.querySelectorAll("[name=hand]")) input.onchange = () => {
   stopShow(); ribbon = input.value === "ribbon";
@@ -502,6 +500,7 @@ function draw(W, H, now) {
   g.font = "13px " + getComputedStyle(document.body).fontFamily; g.fillStyle = color("--soft"); g.textAlign = "left";
   const names = $("axis").value === "pressure" ? ["Lighter", "Heavier"] : ["Over the fingerboard", "Near the bridge"];
   g.fillText(names[0], 12, 22); g.fillText(names[1], 12, H - 12);
+  if (reading) { g.textAlign = "right"; g.font = "20px " + getComputedStyle(document.body).fontFamily; g.fillStyle = color("--ink"); g.fillText(reading, W - 12, 26); }
   if (hand.down) {
     const reachX = W * 0.75, press = +$("pressure").value, y = hand.y, bend = 5 + 9 * (1 - press);
     g.lineCap = "round";
